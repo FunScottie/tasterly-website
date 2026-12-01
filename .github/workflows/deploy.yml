@@ -31,4 +31,38 @@ jobs:
           path: '.'
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5.0.1
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // Resolve the same run's artifact through REST: the artifact-service
+            // listing can lag even while REST already exposes the uploaded file.
+            const {owner, repo} = context.repo;
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner, repo, run_id: context.runId, per_page: 100
+            });
+            const matches = artifacts.filter(a => a.name === 'github-pages' && !a.expired);
+            if (matches.length !== 1) throw new Error('Expected one unexpired Pages artifact for this run.');
+            const oidc = await core.getIDToken();
+            core.setSecret(oidc);
+            const response = await github.request('POST /repos/{owner}/{repo}/pages/deployments', {
+              owner, repo, artifact_id: matches[0].id,
+              pages_build_version: context.sha, oidc_token: oidc
+            });
+            const deploymentId = response.data.id;
+            core.info(`Created Pages deployment ${deploymentId}`);
+            for (let attempt = 0; attempt < 120; attempt++) {
+              const result = await github.request('GET /repos/{owner}/{repo}/pages/deployments/{deployment_id}', {
+                owner, repo, deployment_id: deploymentId
+              });
+              const status = result.data.status;
+              if (status === 'built') {
+                core.setOutput('page_url', response.data.page_url || 'https://tasterly.app/');
+                core.info('Pages deployment completed.');
+                return;
+              }
+              if (['errored', 'build_failed', 'deployment_failed', 'deployment_content_failed', 'cancelled', 'lost'].includes(status)) {
+                throw new Error(`Pages deployment failed: ${status}`);
+              }
+              await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+            throw new Error('Timed out waiting for Pages deployment; inspect the existing deployment before retrying.');
