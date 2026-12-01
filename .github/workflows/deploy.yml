@@ -55,7 +55,8 @@ jobs:
                 owner, repo, deployment_id: deploymentId
               });
               const status = result.data.status;
-              if (status === 'built') {
+              core.info(`Pages deployment status: ${status}`);
+              if (status === 'succeed' || status === 'built') {
                 core.setOutput('page_url', response.data.page_url || 'https://tasterly.app/');
                 core.info('Pages deployment completed.');
                 return;
