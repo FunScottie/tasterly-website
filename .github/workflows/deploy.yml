@@ -40,8 +40,10 @@ jobs:
             const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               owner, repo, run_id: context.runId, per_page: 100
             });
-            const matches = artifacts.filter(a => a.name === 'github-pages' && !a.expired);
-            if (matches.length !== 1) throw new Error('Expected one unexpired Pages artifact for this run.');
+            const matches = artifacts.filter(a => a.name === 'github-pages' && !a.expired)
+              .sort((a, b) => b.id - a.id);
+            if (!matches.length) throw new Error('Expected an unexpired Pages artifact for this run.');
+            // Reruns retain earlier-attempt artifacts; use this run's newest upload.
             const oidc = await core.getIDToken();
             core.setSecret(oidc);
             const response = await github.request('POST /repos/{owner}/{repo}/pages/deployments', {
